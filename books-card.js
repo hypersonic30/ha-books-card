@@ -16,7 +16,7 @@
 // Constants
 // ─────────────────────────────────────────────────────────────────────────
 
-const CARD_VERSION = "0.8.0";
+const CARD_VERSION = "0.9.0";
 const CARD_TAG = "books-card";
 const EDITOR_TAG = "books-card-editor";
 
@@ -362,6 +362,10 @@ const STYLE = `
   .bc-btn:disabled { opacity: 0.5; transform: none; box-shadow: none; cursor: default; }
   .bc-btn.secondary { color: var(--primary-text-color); background: var(--bc-soft); border: 1px solid var(--bc-line); box-shadow: none; }
   .bc-btn.round { width: 48px; min-width: 48px; padding: 0; }
+  .bc-confirm { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--bc-line); border-radius: 12px; background: var(--bc-soft); }
+  .bc-confirm label { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; font-size: 0.9em; cursor: pointer; }
+  .bc-confirm input[type=checkbox] { margin-top: 2px; flex: 0 0 auto; }
+  .bc-confirm .bc-actions-row { display: flex; gap: 8px; margin-top: 8px; }
   .bc-btn.big { width: 64px; height: 64px; min-width: 64px; }
   .bc-btn ha-icon { --mdc-icon-size: 22px; }
   .bc-btn.big ha-icon { --mdc-icon-size: 34px; }
@@ -526,6 +530,7 @@ class BooksCard extends HTMLElement {
     this._queue = [];
     this._wanted = [];
     this._rescue = { in_progress: [], events: [] };
+    this._removeAsk = null; // the trash button of a download was tapped: {kind: "queue"|"wanted", id, title, author, opts: {blocklist, book, author}}
     this._downloadsLoaded = false;
 
     // Reader
@@ -2172,7 +2177,7 @@ class BooksCard extends HTMLElement {
   async _loadDownloads(quiet = false) {
     try {
       const [queue, wanted, rescue] = await Promise.all([
-        this._chaptarr("GET", `queue${qs({ page: 1, pageSize: 50, includeBook: true })}`),
+        this._chaptarr("GET", `queue${qs({ page: 1, pageSize: 50, includeBook: true, includeAuthor: true })}`),
         this._chaptarr("GET", `wanted/missing${qs({ page: 1, pageSize: 30, monitored: true, includeAuthor: true, sortKey: "releaseDate", sortDirection: "descending" })}`).catch(() => null),
         this._api("GET", "books/rescue").catch(() => null),
       ]);
@@ -2221,7 +2226,9 @@ class BooksCard extends HTMLElement {
                 <div class="bc-pills">${media ? `<span class="bc-pill">${media}</span>` : ""}<span class="bc-pill ${s.cls}">${esc(s.label)}</span></div>
                 ${typeof s.pct === "number" ? `<div class="bc-meter"><div style="width:${Math.round(s.pct)}%"></div></div>` : ""}
                 ${q.timeleft && s.label.startsWith("Lädt") ? `<div class="bc-item-sub">noch ${esc(q.timeleft)} · ${esc(fmtBytes(q.size))}</div>` : ""}
+                ${this._renderRemoveAsk("queue", q.id)}
               </div>
+              <button class="bc-btn secondary round" data-action="askRemove" data-kind="queue" data-id="${q.id}" data-title="${esc(b.title || q.title)}" data-author="${esc(b.author?.authorName || q.author?.authorName || "")}" aria-label="Entfernen"><ha-icon icon="mdi:trash-can-outline"></ha-icon></button>
             </div>`;
           })
           .join("")}</div>`
@@ -2238,8 +2245,10 @@ class BooksCard extends HTMLElement {
                  <div class="bc-item-title">${esc(w.title)}</div>
                  <div class="bc-item-sub">${esc(w.author?.authorName || w.authorTitle || "")}</div>
                  <div class="bc-pills"><span class="bc-pill">${media}</span><span class="bc-pill">noch nicht verfügbar</span></div>
+                 ${this._renderRemoveAsk("wanted", w.id)}
                </div>
                <button class="bc-btn secondary round" data-action="searchAgain" data-id="${w.id}" aria-label="Erneut suchen" ${this._busy.has(`search-${w.id}`) ? "disabled" : ""}><ha-icon icon="mdi:refresh"></ha-icon></button>
+               <button class="bc-btn secondary round" data-action="askRemove" data-kind="wanted" data-id="${w.id}" data-title="${esc(w.title)}" data-author="${esc(w.author?.authorName || w.authorTitle || "")}" aria-label="Nicht mehr suchen"><ha-icon icon="mdi:trash-can-outline"></ha-icon></button>
              </div>`;
            })
            .join("")}</div>
@@ -2247,6 +2256,77 @@ class BooksCard extends HTMLElement {
       : "";
 
     return `<div class="bc-section-title">Aktuell</div>${queue}${wanted}`;
+  }
+
+  // The trash button: asks first, then takes the entry off the list (what is removed besides it is up to the checkboxes).
+  _renderRemoveAsk(kind, id) {
+    const ask = this._removeAsk;
+    if (!ask || ask.kind !== kind || ask.id !== id) return "";
+    const box = (opt, text, checked) =>
+      `<label><input type="checkbox" data-change="rmOpt" data-opt="${opt}" ${checked ? "checked" : ""}><span>${text}</span></label>`;
+    const author = ask.author ? `„${esc(ask.author)}“` : "den Autor";
+    return `<div class="bc-confirm">
+      <div><b>„${esc(ask.title)}“</b> ${kind === "queue" ? "aus der Liste entfernen?" : "nicht mehr suchen?"}</div>
+      ${kind === "queue" ? box("blocklist", "Genau dieses Paket nicht noch einmal laden (Sperrliste)", ask.opts.blocklist) : ""}
+      ${kind === "queue" ? box("book", "Das Buch in Chaptarr auch löschen (nicht mehr suchen)", ask.opts.book) : ""}
+      ${box("author", `Auch ${author} mit allen seinen Büchern in Chaptarr entfernen`, ask.opts.author)}
+      <div class="bc-hint" style="margin-top:6px">Schon geladene Dateien bleiben unberührt. Bücher und Autoren, von denen es Dateien gibt, werden nicht gelöscht.</div>
+      <div class="bc-actions-row">
+        <button class="bc-btn" data-action="doRemove" ${this._busy.has(`rm-${kind}-${id}`) ? "disabled" : ""}><ha-icon icon="mdi:trash-can-outline"></ha-icon>Entfernen</button>
+        <button class="bc-btn secondary" data-action="cancelRemove">Abbrechen</button>
+      </div>
+    </div>`;
+  }
+
+  _onAction_askRemove(el) {
+    const { kind, id, title, author } = el.dataset;
+    this._removeAsk = { kind, id: Number(id), title, author, opts: { blocklist: true, book: false, author: false } };
+    this._render();
+  }
+
+  _onAction_cancelRemove() {
+    this._removeAsk = null;
+    this._render();
+  }
+
+  _onChange_rmOpt(el) {
+    if (this._removeAsk) this._removeAsk.opts[el.dataset.opt] = el.checked;
+  }
+
+  async _onAction_doRemove() {
+    const ask = this._removeAsk;
+    if (!ask) return;
+    const key = `rm-${ask.kind}-${ask.id}`;
+    if (this._busy.has(key)) return;
+    this._busy.add(key);
+    this._render();
+    const body =
+      ask.kind === "queue"
+        ? { queue_id: ask.id, blocklist: !!ask.opts.blocklist, remove_book: !!ask.opts.book, remove_author: !!ask.opts.author }
+        : { book_id: ask.id, remove_book: true, remove_author: !!ask.opts.author };
+    try {
+      const res = await this._api("POST", "books/downloads/remove", body);
+      this._removeAsk = null;
+      if (ask.kind === "queue") this._queue = this._queue.filter((q) => q.id !== ask.id);
+      else this._wanted = this._wanted.filter((w) => w.id !== ask.id);
+      const kept = res.kept || [];
+      this._showToast(
+        kept.length
+          ? "Entfernt – Buch oder Autor bleiben, weil es dazu schon Dateien gibt."
+          : ask.opts.author
+            ? "Entfernt, auch der Autor."
+            : "Entfernt."
+      );
+      setTimeout(() => this._loadDownloads(), 2000);
+    } catch (err) {
+      if (err?.body?.code === "not_found") {
+        this._removeAsk = null; // already gone: just refresh
+        this._loadDownloads();
+      } else this._setError(err, "Entfernen");
+    } finally {
+      this._busy.delete(key);
+      this._render();
+    }
   }
 
   async _onAction_searchAgain(el) {
