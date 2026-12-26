@@ -18,6 +18,11 @@
         if (r.ok) return { ok: true, filename: "x.epub", deliverableId: "d1", replaced: r.replaced };
         throw { status: r.status, body: { error: r.error, code: r.code, sent_at: r.sent_at } };
       }
+      if (path === "books/releases") {
+        const r = window.scenario.releases;
+        if (r === undefined) throw { status: 404, body: { message: "404: Not Found" } }; // an integration that is too old
+        return { releases: r };
+      }
       if (path.startsWith("books/chaptarr/book/lookup")) {
         const r = window.scenario.lookup; if (r === "error") throw { status: 500, body: { error: "lookup boom" } }; return r || [];
       }

@@ -32,6 +32,8 @@ Built for the Home Assistant companion app. UI language: German.
   more titles) and shows the union without duplicates — e.g. 11 instead of 5 books for "Ali Hazelwood". Series and authors found
   along the way appear as chips; tapping one starts a new search. Adds a book as eBook, Hörbuch or both — **only that book**,
   never the author's whole catalogue. If one source is down, the other still answers (with a note).
+- **Neu & bald** — while nothing is searched, the search tab lists books by the authors of your library: just out (*Neu erschienen*) and announced
+  (*Bald*, with the date). A tap searches for that book, and you request it as usual. Needs integration ≥ 0.23.0; with an older one the list simply is not there.
 - **Downloads** — what's downloading, converting (MP3→M4B) or importing, and what is still being searched for.
   Imports that the integration repairs automatically show as "Wird zugeordnet…".
 

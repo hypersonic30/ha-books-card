@@ -16,7 +16,7 @@
 // Constants
 // ─────────────────────────────────────────────────────────────────────────
 
-const CARD_VERSION = "0.9.0";
+const CARD_VERSION = "0.10.0";
 const CARD_TAG = "books-card";
 const EDITOR_TAG = "books-card-editor";
 
@@ -222,6 +222,19 @@ function chaptarrCoverImg(book, lazy = true) {
   if (/^https?:\/\//.test(url)) return `<img src="${esc(url)}" alt=""${load} onerror="this.remove()">`;
   const path = `/api/books/chaptarr-media/${url.replace(/^\/+/, "")}`;
   return `<img data-cover="${esc(path)}" alt=""${load} onerror="this.remove()">`;
+}
+
+/** "heute", "morgen", "in 5 Tagen", "vor 3 Tagen", otherwise the date. `iso` is a plain day (2027-06-30), no time zone involved. */
+function relativeDay(iso, now = new Date()) {
+  const [y, m, d] = String(iso).split("-").map(Number);
+  const days = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+  if (Number.isNaN(days)) return "";
+  if (days === 0) return "heute";
+  if (days === 1) return "morgen";
+  if (days === -1) return "gestern";
+  if (days > 1 && days <= 14) return `in ${days} Tagen`;
+  if (days < -1 && days >= -14) return `vor ${-days} Tagen`;
+  return `${days > 0 ? "ab " : ""}${new Date(y, m - 1, d).toLocaleDateString("de-DE", { day: "numeric", month: "long", ...(y === now.getFullYear() ? {} : { year: "numeric" }) })}`;
 }
 
 function authorOf(book) {
@@ -519,6 +532,8 @@ class BooksCard extends HTMLElement {
     // Search (Chaptarr)
     this._searchDraft = "";
     this._searchQuery = "";
+    this._releases = null; // new and announced books by the library's authors (null = not loaded)
+    this._releasesAll = false;
     this._searchResults = null;
     this._searchSeries = [];
     this._searchAuthors = [];
@@ -795,6 +810,7 @@ class BooksCard extends HTMLElement {
     this._activeTab = el.dataset.tab;
     this._render();
     if (this._activeTab === "downloads") this._loadDownloads();
+    if (this._activeTab === "search") this._loadReleases();
   }
 
   // ── Skeleton & rendering ────────────────────────────────────────────
@@ -2044,6 +2060,76 @@ class BooksCard extends HTMLElement {
     this._render();
   }
 
+  // ── New and announced books (shown while nothing is searched) ───────
+
+  async _loadReleases() {
+    if (this._releases || this._releasesLoading) return;
+    this._releasesLoading = true;
+    try {
+      const res = await this._api("GET", "books/releases");
+      this._releases = Array.isArray(res?.releases) ? res.releases : [];
+      if (this._activeTab === "search" && !this._searchResults && !this._searchLoading) this._render();
+    } catch {
+      // An extra, not the search itself: an older integration (404) or Chaptarr being away must not show an error here.
+    } finally {
+      this._releasesLoading = false;
+    }
+  }
+
+  _renderReleases() {
+    const list = this._releases || [];
+    const out = list.filter((r) => r.released).reverse(); // newest first
+    const coming = list.filter((r) => !r.released); // soonest first
+    const row = (r) => {
+      const kinds = r.media_types || [];
+      const pills = [
+        r.have ? `<span class="bc-pill ok">vorhanden</span>` : r.wanted ? `<span class="bc-pill info">gesucht</span>` : "",
+        kinds.length === 1 && kinds[0] === "audiobook" ? `<span class="bc-pill">Hörbuch</span>` : "",
+      ].join("");
+      return `<div class="bc-item" data-action="openRelease" data-key="${esc(r.key)}">
+        <div class="bc-cover"><div class="bc-cover-fallback">${esc(r.title)}</div>${chaptarrCoverImg({ images: [{ coverType: "cover", url: r.cover }] })}</div>
+        <div class="bc-item-main">
+          <div class="bc-item-title">${esc(r.title)}</div>
+          <div class="bc-item-sub">${esc([r.author, r.series].filter(Boolean).join(" · "))}</div>
+          <div class="bc-pills"><span class="bc-pill ${r.released ? "ok" : ""}">${esc(relativeDay(r.date))}</span>${pills}</div>
+        </div>
+        <ha-icon icon="mdi:chevron-right"></ha-icon>
+      </div>`;
+    };
+    const FEW = 5;
+    const block = (title, items) => {
+      if (!items.length) return "";
+      return `<div class="bc-section-title">${title}</div><div class="bc-list">${(this._releasesAll ? items : items.slice(0, FEW)).map(row).join("")}</div>`;
+    };
+    const more = !this._releasesAll && (out.length > FEW || coming.length > FEW)
+      ? `<button type="button" class="bc-btn secondary block" style="margin-top:10px" data-action="allReleases">Alle anzeigen</button>` : "";
+    return `${block("Neu erschienen", out)}${block("Bald", coming)}${more}`;
+  }
+
+  _onAction_allReleases() {
+    this._releasesAll = true;
+    this._render();
+  }
+
+  /** The title alone often finds another book of the same name, so the author goes along. */
+  _onAction_openRelease(el) {
+    const r = (this._releases || []).find((x) => x.key === el.dataset.key);
+    if (!r) return;
+    this._searchDraft = `${r.title.replace(/\s*\([^)]*\)/g, "").trim() || r.title} ${r.author}`.trim();
+    this._onSubmit_search();
+  }
+
+  /** Back to the list of new books: the search field was emptied. */
+  _onAction_clearSearch() {
+    this._searchDraft = "";
+    this._searchQuery = "";
+    this._searchResults = null;
+    this._searchLoading = false;
+    this._searchNotice = null;
+    this._loadReleases();
+    this._render();
+  }
+
   _libraryStatus(book) {
     const audio = (book.localAudiobookBooks || [])[0];
     const ebook = (book.localEbookBooks || [])[0];
@@ -2087,12 +2173,15 @@ class BooksCard extends HTMLElement {
         .join("")}</div>${this._renderSearchChips()}`;
     } else {
       body = `<div class="bc-empty">Such nach einem Buch – als eBook, Hörbuch oder beides.<br>
-        Tipp: Mit dem deutschen Titel findest du die deutschen Ausgaben (z. B. „Harry Potter Stein der Weisen“).</div>`;
+        Tipp: Mit dem deutschen Titel findest du die deutschen Ausgaben (z. B. „Harry Potter Stein der Weisen“).</div>${this._renderReleases()}`;
     }
     const langHint = this._searchResults?.length
       ? `<div class="bc-hint">Titel werden so angezeigt, wie sie gefunden wurden – geholt wird immer die deutsche Ausgabe.</div>`
       : "";
-    return `${form}${this._searchNotice ? `<div class="bc-hint">${esc(this._searchNotice)}</div>` : ""}${langHint}${body}`;
+    const back = !this._searchLoading && this._searchResults && this._releases?.length
+      ? `<button type="button" class="bc-pill bc-chip" style="margin-top:8px" data-action="clearSearch"><ha-icon icon="mdi:arrow-left"></ha-icon>Neu & bald</button>`.replace("&", "&amp;")
+      : "";
+    return `${form}${back}${this._searchNotice ? `<div class="bc-hint">${esc(this._searchNotice)}</div>` : ""}${langHint}${body}`;
   }
 
   _renderSearchChips() {
