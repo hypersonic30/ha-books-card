@@ -37,7 +37,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(channel="chrome", headless=True, args=["--no-sandbox"])
     ctx = b.new_context(viewport={"width": 420, "height": 900})
     pg = ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
-    pg.goto("http://127.0.0.1:8321/page.html"); pg.evaluate(SETUP, TWO); pg.wait_for_timeout(500)
+    pg.goto(PAGE); pg.evaluate(SETUP, TWO); pg.wait_for_timeout(500)
     check("chips: Alle, Für mich and the other person (not myself)", pg.evaluate(CHIPS) == ["Alle", "Für mich", "Ben"], pg.evaluate(CHIPS))
     check("default shows everything", len(pg.evaluate(TITLES)) == 5 and pg.evaluate(ACTIVE) == "Alle", pg.evaluate(TITLES))
     click(pg, "mine")
@@ -58,7 +58,7 @@ with sync_playwright() as p:
     check("no page errors", not errs, errs); pg.close()
 
     for label, people in (("one person", [TWO[0]]), ("endpoint missing (404)", "404")):
-        pg = ctx.new_page(); pg.goto("http://127.0.0.1:8321/page.html"); pg.evaluate("() => localStorage.clear()"); pg.evaluate(SETUP, people); pg.wait_for_timeout(500)
+        pg = ctx.new_page(); pg.goto(PAGE); pg.evaluate("() => localStorage.clear()"); pg.evaluate(SETUP, people); pg.wait_for_timeout(500)
         check(f"{label}: no person chips, nothing filtered", pg.evaluate(CHIPS) == [] and len(pg.evaluate(TITLES)) == 5, pg.evaluate(CHIPS)); pg.close()
     b.close()
 print("ALL PASSED" if not fails else f"FAILED: {fails}"); sys.exit(1 if fails else 0)

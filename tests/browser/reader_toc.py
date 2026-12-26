@@ -7,9 +7,9 @@ def check(name, cond, extra=""):
     if not cond: fails.append(name)
 
 def open_reader(b, epub):
-    shutil.copy(os.path.join(HERE, epub), os.path.join(HERE, "current.epub"))
+    shutil.copy(os.path.join(HERE, epub), CURRENT)
     pg = b.new_page(viewport={"width": 420, "height": 900}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
-    pg.goto("http://127.0.0.1:8321/page.html")
+    pg.goto(PAGE)
     pg.evaluate("""() => { const c = document.createElement('books-card'); c.setConfig({type:'custom:books-card'}); document.body.appendChild(c); c.hass = window.hassStub; window.card = c; }""")
     pg.wait_for_timeout(300)
     pg.evaluate("async () => { await card._onAction_openDetail({dataset:{id:'abc123'}}); }"); pg.wait_for_timeout(300)

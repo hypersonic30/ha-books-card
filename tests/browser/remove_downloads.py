@@ -40,7 +40,7 @@ CLICK = "sel => card.shadowRoot.querySelector(sel).click()"
 
 def fresh(b, mode):
     pg = b.new_page(viewport={"width": 420, "height": 900}); pg.errors = []; pg.on("pageerror", lambda e: pg.errors.append(str(e)))
-    pg.goto("http://127.0.0.1:8321/page.html"); pg.evaluate(SETUP, mode); pg.wait_for_timeout(600)
+    pg.goto(PAGE); pg.evaluate(SETUP, mode); pg.wait_for_timeout(600)
     pg.evaluate("() => { card._activeTab = 'downloads'; card._render(); }"); pg.wait_for_timeout(200)
     return pg
 

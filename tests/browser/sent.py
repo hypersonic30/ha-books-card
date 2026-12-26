@@ -7,7 +7,7 @@ def check(n, c, extra=""):
     if not c: fails.append(n)
 def fresh(b, scn, confirm):
     pg = b.new_page(viewport={"width": 420, "height": 900}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
-    pg.goto("http://127.0.0.1:8321/page.html")
+    pg.goto(PAGE)
     pg.evaluate("s => Object.assign(window.scenario, s)", scn)
     pg.evaluate("c => { window.confirmText = null; window.confirm = (t) => { window.confirmText = t; return c; }; }", confirm)
     pg.evaluate("""() => { const c = document.createElement('books-card'); c.setConfig({type:'custom:books-card'}); document.body.appendChild(c); c.hass = window.hassStub; window.card = c; }""")

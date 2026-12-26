@@ -11,7 +11,7 @@ KR = {"lookup": snap("kristoff-book_lookup"), "search": snap("kristoff-search")}
 
 def run_search(b, scn, term):
     pg = b.new_page(viewport={"width": 420, "height": 900}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
-    pg.goto("http://127.0.0.1:8321/page.html")
+    pg.goto(PAGE)
     pg.evaluate("s => Object.assign(window.scenario, s)", scn)
     pg.evaluate("""() => { const c = document.createElement('books-card'); c.setConfig({type:'custom:books-card'}); document.body.appendChild(c); c.hass = window.hassStub; window.card = c; }""")
     pg.wait_for_timeout(300)

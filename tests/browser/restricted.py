@@ -33,7 +33,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(channel="chrome", headless=True, args=["--no-sandbox"])
     for mode, label in (("people", "the people endpoint says restricted"), ("locked", "only the downloads call says restricted (older endpoint)")):
         pg = b.new_page(viewport={"width": 420, "height": 900}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
-        pg.goto("http://127.0.0.1:8321/page.html"); pg.evaluate(SETUP, mode); pg.wait_for_timeout(700)
+        pg.goto(PAGE); pg.evaluate(SETUP, mode); pg.wait_for_timeout(700)
         check(f"[{label}] only the library, no tab bar", pg.evaluate(TABS) == [] and pg.evaluate("() => card._activeTab") == "library", pg.evaluate(TABS))
         check(f"[{label}] the library still shows its book", "Pixi-Buch" in pg.evaluate("() => card.shadowRoot.textContent"))
         check(f"[{label}] no error banner for the closed downloads", pg.evaluate(ERR) == "", pg.evaluate(ERR))
@@ -41,7 +41,7 @@ with sync_playwright() as p:
         pg.evaluate("() => { card._poll(); card._poll(); }"); pg.wait_for_timeout(300)
         check(f"[{label}] polling does not ask Chaptarr again", pg.evaluate("() => window.calls.filter(c => c.path.startsWith('books/chaptarr/')).length") == n, n)
         check(f"[{label}] no page errors", not errs, errs); pg.close()
-    pg = b.new_page(viewport={"width": 420, "height": 900}); pg.goto("http://127.0.0.1:8321/page.html"); pg.evaluate(SETUP, "open"); pg.wait_for_timeout(700)
+    pg = b.new_page(viewport={"width": 420, "height": 900}); pg.goto(PAGE); pg.evaluate(SETUP, "open"); pg.wait_for_timeout(700)
     check("a person who is not restricted keeps all tabs", pg.evaluate(TABS) == ["Bibliothek", "Suchen", "Downloads"], pg.evaluate(TABS)); pg.close()
     b.close()
 print("ALL PASSED" if not fails else f"FAILED: {fails}"); sys.exit(1 if fails else 0)

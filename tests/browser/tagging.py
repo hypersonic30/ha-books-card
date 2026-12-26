@@ -38,7 +38,7 @@ def open_detail(pg):
 with sync_playwright() as p:
     b = p.chromium.launch(channel="chrome", headless=True, args=["--no-sandbox"])
     pg = b.new_page(viewport={"width": 420, "height": 900}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
-    pg.goto("http://127.0.0.1:8321/page.html"); pg.evaluate(SETUP, "ok"); pg.wait_for_timeout(500); open_detail(pg)
+    pg.goto(PAGE); pg.evaluate(SETUP, "ok"); pg.wait_for_timeout(500); open_detail(pg)
     check("chips for every person and 'Alle', the set tag is marked", pg.evaluate(CHIPS) == ["Anna", "Ben*", "Alle"], pg.evaluate(CHIPS))
     pg.evaluate(CLICK, "für alle"); pg.wait_for_timeout(300)
     check("'Alle' sent as a tag on", pg.evaluate("() => posts")[-1] == {"item_id": "b1", "tag": "für alle", "tagged": True}, pg.evaluate("() => posts"))
@@ -48,10 +48,10 @@ with sync_playwright() as p:
     check("the library list knows the new tags too (the person chips filter on them)", pg.evaluate("() => card._libraryItems.L1[0].media.tags") == ["Fantasy", "für alle"], pg.evaluate("() => card._libraryItems.L1[0].media.tags"))
     check("no page errors", not errs, errs); pg.close()
 
-    pg = b.new_page(viewport={"width": 420, "height": 900}); pg.goto("http://127.0.0.1:8321/page.html"); pg.evaluate(SETUP, "cannot"); pg.wait_for_timeout(500); open_detail(pg)
+    pg = b.new_page(viewport={"width": 420, "height": 900}); pg.goto(PAGE); pg.evaluate(SETUP, "cannot"); pg.wait_for_timeout(500); open_detail(pg)
     check("without permission (locked person) there is no 'Für wen?' block", pg.evaluate(CHIPS) == [] and "Für wen?" not in pg.evaluate("() => card._overlayRoot.textContent")); pg.close()
 
-    pg = b.new_page(viewport={"width": 420, "height": 900}); pg.goto("http://127.0.0.1:8321/page.html"); pg.evaluate(SETUP, "error"); pg.wait_for_timeout(500); open_detail(pg)
+    pg = b.new_page(viewport={"width": 420, "height": 900}); pg.goto(PAGE); pg.evaluate(SETUP, "error"); pg.wait_for_timeout(500); open_detail(pg)
     pg.evaluate(CLICK, "für Anna"); pg.wait_for_timeout(300)
     check("a refused write leaves the chip as it was and says why", pg.evaluate(CHIPS) == ["Anna", "Ben*", "Alle"] and "keine Tags ändern" in pg.evaluate("() => card.shadowRoot.textContent"), pg.evaluate(CHIPS)); pg.close()
     b.close()
