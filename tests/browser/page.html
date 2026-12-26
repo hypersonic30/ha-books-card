@@ -32,7 +32,21 @@
         if (r === "error" || (goodreads && r === undefined && window.scenario.search === "error" && window.scenario.goodreadsError)) throw { status: 503, body: { error: "search boom" } };
         return r || [];
       }
-      if (path.startsWith("books/abs/items/abc123")) return mkItem();
+      if (path.startsWith("books/toniebox")) {
+        const t = window.scenario.tonie;
+        if (!t) throw { status: 404, body: { message: "404: Not Found" } }; // an integration that is too old
+        if (method === "POST") {
+          if (t.refuse) throw { status: 409, body: { error: "x", code: t.refuse } };
+          if (t.on && t.on[body.action]) Object.assign(t, t.on[body.action]);
+          return { ok: true };
+        }
+        if (path.includes("figures=1")) {
+          if (t.down) throw { status: 503, body: { error: "x", code: "unreachable" } };
+          return { enabled: true, figures: t.all || [] };
+        }
+        return t.enabled === false ? { enabled: false } : { enabled: true, jobs: t.jobs || [], figures: t.figures || [] };
+      }
+      if (path.startsWith("books/abs/items/abc123")) return { ...mkItem(), ...(window.scenario.item || {}) };
       if (path.includes("libraries")) return { libraries: [] };
       return {};
     },

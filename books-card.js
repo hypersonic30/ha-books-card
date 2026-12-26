@@ -16,7 +16,7 @@
 // Constants
 // ─────────────────────────────────────────────────────────────────────────
 
-const CARD_VERSION = "0.10.0";
+const CARD_VERSION = "0.11.0";
 const CARD_TAG = "books-card";
 const EDITOR_TAG = "books-card-editor";
 
@@ -144,6 +144,23 @@ const TOLINO_ERRORS = {
   bridge_auth: "Die tolino-Bridge hat den Token der Integration abgelehnt.",
   not_configured: "Die tolino-Bridge ist in der Integration nicht eingerichtet.",
 };
+
+// Toniebox: error codes of the integration → what happened
+const TONIE_ERRORS = {
+  unreachable: "teddyCloud antwortet gerade nicht. Ist der Server an?",
+  not_configured: "In Home Assistant ist kein teddyCloud-Server eingerichtet.",
+  unknown_figure: "teddyCloud kennt diese Figur nicht mehr.",
+  busy: "Zu dieser Figur ist schon ein Hörbuch unterwegs.",
+  running: "Die Umwandlung läuft gerade und lässt sich nicht anhalten.",
+  no_audio: "Zu diesem Titel gibt es keine Audiodateien.",
+  too_long: "Das Hörbuch ist zu lang für eine Figur (höchstens 45 Stunden).",
+  no_space: "In Home Assistant ist nicht genug Speicherplatz frei, um das Hörbuch zwischenzulagern.",
+  abs_error: "Das Hörbuch ließ sich nicht vollständig aus Audiobookshelf holen.",
+  split_failed: "Das Hörbuch ließ sich nicht in seine Kapitel teilen.",
+  encode_failed: "teddyCloud konnte die Audiodateien nicht umwandeln.",
+  not_playable: "teddyCloud findet das umgewandelte Hörbuch nicht.",
+};
+const TONIE_MAX_CHAPTERS = 99;
 
 // epub.js navigation tree → flat list with depth, for the reader's chapter list
 function flattenToc(items, depth = 0, out = []) {
@@ -446,6 +463,36 @@ const STYLE = `
   .bc-detail-sub { color: var(--secondary-text-color); font-size: 0.9em; margin-top: 4px; }
   .bc-actions { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
   .bc-actions-row { display: flex; gap: 10px; }
+  .tb { position: relative; z-index: 1; margin-top: 14px; }
+  .tb-panel { border: 1px solid var(--bc-line); background: var(--bc-soft); border-radius: var(--bc-radius-md, 16px); padding: 14px; }
+  .tb-head { display: flex; align-items: center; gap: 8px; font-weight: 700; margin-bottom: 10px; }
+  .tb-head span { flex: 1; }
+  .tb-x { background: none; border: 0; color: var(--secondary-text-color); cursor: pointer; min-width: 44px; min-height: 44px; margin: -12px -12px -12px 0; }
+  .tb-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .tb-fig { display: flex; flex-direction: column; align-items: center; font: inherit; color: inherit; cursor: pointer; text-align: center; padding: 10px 4px; border-radius: 14px; min-width: 0;
+    border: 1px solid var(--bc-line); background: color-mix(in srgb, var(--card-background-color) 60%, transparent); }
+  .tb-fig:hover, .tb-fig:focus-visible { border-color: var(--bc-accent); }
+  .tb-fig:disabled { opacity: 0.5; cursor: default; }
+  .tb-fig.last { border-color: var(--bc-accent); }
+  .tb-pic { display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; overflow: hidden; color: #fff;
+    background: hsl(var(--h, 210) 45% 46%); flex: 0 0 auto; }
+  .tb-pic img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+  .tb-pic ha-icon { --mdc-icon-size: 28px; }
+  .tb-pic.big { width: 60px; height: 60px; }
+  .tb-pic.new { background: none; color: inherit; border: 2px dashed var(--bc-line); box-sizing: border-box; }
+  .tb-name { display: block; max-width: 100%; font-weight: 600; font-size: 0.88em; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; }
+  .tb-now { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 0.72em; line-height: 1.3;
+    color: var(--secondary-text-color); padding: 0 2px; }
+  .tb-line { display: flex; gap: 12px; align-items: center; }
+  .tb-line + .tb-line { margin-top: 12px; }
+  .tb-line > div { min-width: 0; flex: 1; }
+  .tb-line .bc-btn { flex: 0 0 auto; }
+  .tb-sub { font-size: 0.84em; color: var(--secondary-text-color); line-height: 1.45; }
+  .tb-warn { color: var(--error-color, #db4437); }
+  .tb-bar { height: 6px; border-radius: 3px; background: var(--bc-line); overflow: hidden; margin-top: 12px; }
+  .tb-bar i { display: block; height: 100%; background: var(--bc-accent); transition: width 0.3s linear; }
+  .tb-input { width: 100%; box-sizing: border-box; margin-top: 10px; min-height: 44px; padding: 8px 12px; font: inherit; font-size: 16px; color: inherit;
+    border-radius: 12px; border: 1px solid var(--bc-line); background: var(--card-background-color); }
   .bc-actions-row .bc-btn { flex: 1; }
   .bc-desc { position: relative; z-index: 1; margin-top: 16px; font-size: 0.9em; line-height: 1.55; color: var(--secondary-text-color); }
   .bc-hint { font-size: 0.8em; color: var(--secondary-text-color); line-height: 1.45; margin-top: 8px; }
@@ -528,6 +575,7 @@ class BooksCard extends HTMLElement {
     this._detail = null;
     this._tolino = null; // bridge status from /api/books/tolino, refreshed when a detail sheet opens
     this._tolinoCheckedAt = 0;
+    this._tb = null; // Toniebox block of the open detail sheet, see _refreshTonie()
 
     // Search (Chaptarr)
     this._searchDraft = "";
@@ -1188,6 +1236,7 @@ class BooksCard extends HTMLElement {
   async _onAction_openDetail(el) {
     this._detailItemId = el.dataset.id;
     this._detail = null;
+    this._tb = null;
     this._render();
     this._refreshTolino();
     try {
@@ -1198,6 +1247,7 @@ class BooksCard extends HTMLElement {
       return;
     }
     this._render();
+    if (this._detail?.media?.duration > 0) this._refreshTonie();
   }
 
   _onAction_closeDialog(el) {
@@ -1270,10 +1320,191 @@ class BooksCard extends HTMLElement {
         </div>
         <div class="bc-pills" style="position:relative;z-index:1;margin-top:12px">${facts}</div>
         <div class="bc-actions">${actions.join("") || `<div class="bc-empty">Keine lesbare oder hörbare Datei gefunden.</div>`}</div>
+        ${this._renderTonieBlock(item)}
         ${this._renderTagBlock(item)}
         ${m.description ? `<div class="bc-desc">${esc(m.description.replace(/<[^>]+>/g, " "))}</div>` : ""}
       </div>
     </div>`;
+  }
+
+  // ── Toniebox: an audiobook on a figure (teddyCloud, through the integration) ──
+  //
+  // this._tb = {id, jobs, figures (this book is on them), step: null|"pick"|"confirm", all (every figure), fig, name, learn, error, sending}
+  // Hidden unless the integration says `enabled`.
+
+  async _refreshTonie() {
+    const id = this._detailItemId;
+    clearTimeout(this._tbTimer);
+    if (!id) return;
+    const picking = this._tb?.step === "pick";
+    try {
+      const [status, list] = await Promise.all([
+        this._api("GET", `books/toniebox?item_id=${encodeURIComponent(id)}`),
+        picking ? this._api("GET", "books/toniebox?figures=1") : null,
+      ]);
+      if (this._detailItemId !== id) return;
+      if (!status?.enabled) return;
+      this._tb = { step: null, ...this._tb, id, jobs: status.jobs || [], figures: status.figures || [] };
+      if (list) this._tb = { ...this._tb, all: list.figures || [], error: null };
+    } catch (err) {
+      if (this._detailItemId !== id || !this._tb) return; // an integration without this endpoint: nothing to show
+      if (picking) this._tb = { ...this._tb, error: this._tonieError(err) };
+    }
+    clearTimeout(this._tbTimer);
+    const busy = this._tb.jobs.some((j) => j.state !== "failed");
+    if (busy || this._tb.step === "pick") this._tbTimer = setTimeout(() => this._tonieTick(), 3000);
+    this._render();
+  }
+
+  _tonieTick() {
+    if (!this._detailDialog?.open || !this._connected) return; // opening the sheet starts it again
+    if (document.hidden) this._tbTimer = setTimeout(() => this._tonieTick(), 3000);
+    else this._refreshTonie();
+  }
+
+  _tonieError(err) {
+    return TONIE_ERRORS[err?.body?.code] || errMessage(err);
+  }
+
+  _toniePic(fig, big) {
+    const hue = [...String(fig.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
+    return `<span class="tb-pic${big ? " big" : ""}" style="--h:${hue}">${
+      fig.picture ? `<img src="${esc(fig.picture)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<ha-icon icon="mdi:chess-pawn"></ha-icon>`}</span>`;
+  }
+
+  _tonieName(fig) {
+    return fig.name || `Figur …${fig.short}`;
+  }
+
+  _renderTonieBlock(item) {
+    const tb = this._tb;
+    if (!tb || tb.id !== item.id) return "";
+    return `<div class="tb">${tb.step === "pick" ? this._renderToniePick(tb) : tb.step === "confirm" ? this._renderTonieConfirm(tb, item) : this._renderTonieState(tb, item)}</div>`;
+  }
+
+  _renderTonieState(tb, item) {
+    const btn = (action, icon, label, attrs = "", cls = "secondary") =>
+      `<button class="bc-btn ${cls}" data-action="${action}" ${attrs} ${tb.sending ? "disabled" : ""}><ha-icon icon="${icon}"></ha-icon>${label}</button>`;
+    const error = tb.error ? `<div class="bc-toast err" style="margin:10px 0 0"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>${esc(tb.error)}</span></div>` : "";
+    const jobs = tb.jobs.map((job) => {
+      if (job.state === "failed")
+        return `<div class="tb-line"><div><b class="tb-warn">Hat nicht geklappt: ${esc(job.figure_name)}</b><div class="tb-sub">${esc(TONIE_ERRORS[job.code] || "Unerwarteter Fehler. Einzelheiten stehen im Protokoll von Home Assistant.")}</div></div></div>
+          <div class="bc-actions-row" style="margin-top:12px">${btn("tbDismiss", "mdi:close", "Verwerfen", `data-job="${esc(job.id)}"`)}${btn("tbPick", "mdi:refresh", "Nochmal")}</div>`;
+      if (job.state === "waiting")
+        return `<div class="tb-line"><div><b>Wartet: ${esc(job.figure_name)}</b><div class="tb-sub">${job.ahead ? `Vorher ${job.ahead === 1 ? "ist noch ein Hörbuch" : `sind noch ${job.ahead} Hörbücher`} dran.` : "Geht gleich los."}</div></div>
+          <button class="bc-btn secondary round" data-action="tbDismiss" data-job="${esc(job.id)}" aria-label="Abbrechen" ${tb.sending ? "disabled" : ""}><ha-icon icon="mdi:close"></ha-icon></button></div>`;
+      const what = { fetch: "Hörbuch wird geholt", upload: "Wird an teddyCloud übergeben", assign: "Wird auf die Figur gelegt" }[job.step]
+        || (job.step === "convert" ? `Wird umgewandelt, Kapitel ${Number(job.chapter) || 1} von ${Number(job.chapters) || 1}` : "Geht gleich los");
+      const left = job.left_s >= 90 ? `Noch etwa ${job.left_s >= 5400 ? `${(job.left_s / 3600).toFixed(1).replace(".", ",")} Stunden` : `${Math.round(job.left_s / 60)} Minuten`}. ` : job.left_s ? "Gleich fertig. " : "";
+      return `<div class="tb-line"><div><b>${esc(what)}</b><div class="tb-sub">${esc(job.figure_name)}. ${left}Du kannst die Karte schließen.</div></div></div>
+        <div class="tb-bar" role="progressbar" aria-valuenow="${Number(job.percent) || 0}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Number(job.percent) || 0}%"></i></div>`;
+    }).join("");
+    const on = tb.figures.map((f) => `<div class="tb-line"><div><b>Liegt auf: ${esc(f.name)}</b></div>${btn("tbOff", "mdi:undo", "Lösen", `data-fig="${esc(f.id)}"`)}</div>`).join("");
+    const busy = tb.jobs.some((j) => j.state !== "failed");
+    if (jobs || on)
+      return `<div class="tb-panel">${jobs}${jobs && on ? `<div style="height:14px"></div>` : ""}${on}
+        ${on ? `<div class="bc-hint">Spielt die Box noch etwas anderes, halte ein Ohr etwa drei Sekunden gedrückt, bis ein Ton kommt. Dann fragt sie nach Neuem.</div>` : ""}
+        ${!busy && on ? `<div class="bc-actions-row" style="margin-top:12px">${btn("tbPick", "mdi:plus", "Auf eine weitere Figur")}</div>` : ""}</div>${error}`;
+    const n = (item.media.chapters || []).length || (item.media.tracks || []).length;
+    return `<div class="bc-actions-row">${btn("tbPick", "mdi:cube-send", "Auf die Toniebox")}</div>
+      <div class="bc-hint">Legt das Hörbuch auf eine Figur.${n > TONIE_MAX_CHAPTERS ? ` Aus den ${n} Kapiteln werden ${TONIE_MAX_CHAPTERS}, mehr kann die Box nicht.` : n > 1 ? ` Die ${n} Kapitel bleiben erhalten.` : ""}</div>${error}`;
+  }
+
+  _tonieHead(title) {
+    return `<div class="tb-head"><span>${title}</span><button class="tb-x" data-action="tbClose" aria-label="Abbrechen"><ha-icon icon="mdi:close"></ha-icon></button></div>`;
+  }
+
+  _renderToniePick(tb) {
+    const figs = (tb.all || []).map((f) => `<button class="tb-fig${f.last ? " last" : ""}" data-action="tbFig" data-fig="${esc(f.id)}" ${f.busy ? "disabled" : ""}>
+      ${this._toniePic(f)}<span class="tb-name">${esc(this._tonieName(f))}</span><span class="tb-now">${
+        f.busy ? "ist gerade dran" : f.last && f.kind === "blank" ? "zuletzt aufgestellt, frei" : esc(f.content || (f.kind === "original" ? "Original" : f.kind === "blank" ? "frei" : "eigener Inhalt"))}</span></button>`).join("");
+    return `<div class="tb-panel">${this._tonieHead("Auf welche Figur?")}
+      ${tb.error ? `<div class="tb-sub tb-warn" style="margin-bottom:10px">${esc(tb.error)}</div>` : ""}
+      ${tb.all ? `<div class="tb-figs">${figs}<button class="tb-fig" data-action="tbLearn"><span class="tb-pic new"><ha-icon icon="mdi:plus"></ha-icon></span><span class="tb-name">Neue Figur</span><span class="tb-now">anlernen</span></button></div>`
+        : tb.error ? "" : `<div class="bc-loading">Figuren werden gelesen…</div>`}
+      ${tb.learn || (tb.all && !tb.all.length) ? `<div class="bc-hint">Stell die neue Figur einmal auf die Box und warte ein paar Sekunden. Sie erscheint dann hier an erster Stelle.</div>` : ""}</div>`;
+  }
+
+  _renderTonieConfirm(tb, item) {
+    const f = tb.fig;
+    const lost = f.kind === "original" && f.original_safe === false;
+    const title = item.media?.metadata?.title || "Hörbuch";
+    const before = f.content ? `Bisher: ${f.content}` : f.kind === "original" ? "Bisher: Originalinhalt" : f.kind === "blank" ? "Ist noch frei" : "Hat schon eigenen Inhalt";
+    const hint = lost
+      ? `<div class="tb-sub tb-warn" style="margin-top:10px">Vorsicht: teddyCloud hat den Originalinhalt dieser Figur nicht gespeichert. Er lässt sich danach vielleicht nicht zurückholen.</div>`
+      : `<div class="bc-hint">${f.kind === "original" ? "Die Figur spielt danach dieses Hörbuch. Mit „Lösen“ kommt der Originalinhalt zurück." : f.kind === "blank" ? "" : "Mit „Lösen“ spielt die Figur wieder, was sie vorher gespielt hat. "}Die Umwandlung läuft im Hintergrund, bei langen Büchern dauert sie eine Weile.</div>`;
+    return `<div class="tb-panel">${this._tonieHead(`„${esc(title)}“ auf diese Figur?`)}
+      <div class="tb-line">${this._toniePic(f, true)}<div><b>${esc(this._tonieName(f))}</b><div class="tb-sub">${esc(before)}</div></div></div>
+      ${f.kind === "original" ? "" : `<input class="tb-input" data-input="tbName" maxlength="40" aria-label="Name der Figur" placeholder="Name der Figur, zum Beispiel Eule" value="${esc(tb.shownName || "")}">`}
+      ${hint}
+      ${tb.error ? `<div class="tb-sub tb-warn" style="margin-top:10px">${esc(tb.error)}</div>` : ""}
+      <div class="bc-actions-row" style="margin-top:12px">
+        <button class="bc-btn secondary" data-action="tbPick" ${tb.sending ? "disabled" : ""}><ha-icon icon="mdi:chevron-left"></ha-icon>Andere</button>
+        <button class="bc-btn" data-action="tbGo" ${tb.sending ? "disabled" : ""}><ha-icon icon="mdi:check"></ha-icon>${lost ? "Trotzdem" : "Los geht’s"}</button></div></div>`;
+  }
+
+  _tonieStep(change) {
+    if (!this._tb) return;
+    this._tb = { ...this._tb, error: null, ...change };
+    // The markup carries the name as of the last step, not every keystroke: background renders then find nothing changed and leave the field alone.
+    this._tb.shownName = this._tb.name;
+    this._render();
+    this._overlayRoot?.querySelector(".tb")?.scrollIntoView({ block: "nearest" });
+  }
+
+  _onAction_tbPick() {
+    this._tonieStep({ step: "pick", learn: false });
+    this._refreshTonie();
+  }
+
+  _onAction_tbLearn() {
+    this._tonieStep({ learn: true });
+  }
+
+  _onAction_tbClose() {
+    this._tonieStep({ step: null });
+  }
+
+  _onAction_tbFig(el) {
+    const fig = (this._tb?.all || []).find((f) => f.id === el.dataset.fig);
+    if (fig) this._tonieStep({ step: "confirm", fig, name: fig.kind === "original" ? "" : fig.name });
+  }
+
+  _onInput_tbName(el) {
+    this._tb.name = el.value; // no render: it would take the focus away
+  }
+
+  async _tonieSend(body, done = {}) {
+    const id = this._tb?.id;
+    if (!id || this._tb.sending) return;
+    this._tonieStep({ sending: true });
+    let error = null;
+    try {
+      for (const b of body) await this._api("POST", "books/toniebox", b);
+    } catch (err) {
+      error = this._tonieError(err);
+    }
+    if (this._tb?.id !== id) return;
+    this._tonieStep({ sending: false, error, ...(error ? {} : done) });
+    if (!error) await this._refreshTonie();
+  }
+
+  _onAction_tbGo() {
+    const { id, fig, name } = this._tb;
+    const start = { action: "start", item_id: id, figure: fig.id };
+    if (fig.kind === "original" && fig.original_safe === false) start.accept_loss = true; // the warning was on screen
+    const rename = fig.kind !== "original" && (name || "").trim() !== fig.name ? [{ action: "name", figure: fig.id, name: (name || "").trim() }] : [];
+    return this._tonieSend([...rename, start], { step: null });
+  }
+
+  _onAction_tbDismiss(el) {
+    return this._tonieSend([{ action: "dismiss", job: el.dataset.job }]);
+  }
+
+  _onAction_tbOff(el) {
+    const name = this._tb.figures.find((f) => f.id === el.dataset.fig)?.name || "Die Figur";
+    if (!window.confirm(`${name} von diesem Hörbuch lösen?\n\nSie spielt danach wieder, was sie vorher gespielt hat. Das umgewandelte Hörbuch bleibt in teddyCloud gespeichert.`)) return undefined;
+    return this._tonieSend([{ action: "release", figure: el.dataset.fig }]);
   }
 
   // ── "An tolino": tolino Cloud via bridge, or the OS share sheet as fallback ──

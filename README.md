@@ -37,6 +37,11 @@ Built for the Home Assistant companion app. UI language: German.
 - **Downloads** — what's downloading, converting (MP3→M4B) or importing, and what is still being searched for.
   Imports that the integration repairs automatically show as "Wird zugeordnet…".
 
+### Audiobooks on Toniebox figures
+
+The detail sheet of an audiobook offers "Auf die Toniebox" when the Books integration (0.25.0 or newer) finds a teddyCloud server through the
+TeddyCloud integration: choose a figure (or teach a new one), follow the progress, and take the book off again. Without teddyCloud nothing changes.
+
 ## Installation
 
 ### HACS
